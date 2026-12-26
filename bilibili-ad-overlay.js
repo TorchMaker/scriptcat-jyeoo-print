@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         B站广告去除
 // @namespace    https://github.com/TorchMaker/scriptcat-jyeoo-print
-// @version      1.3.3
-// @description  去除B站首页右侧推荐、推广视频、直播卡片及播放页广告；隐藏广告时连同外层栅格单元一起收起，不留空白；滚动到底补加载视频并等待卡片渲染完成
+// @version      1.4.0
+// @description  去除B站首页右侧推荐、推广视频、直播卡片、课程推广卡片及播放页广告；隐藏广告时连同外层栅格单元一起收起，不留空白；滚动到底补加载视频并等待卡片渲染完成
 // @author       TorchMaker
 // @license      MIT
 // @homepageURL  https://github.com/TorchMaker/scriptcat-jyeoo-print
@@ -34,6 +34,7 @@
         hideLiveCard: true,          // 隐藏直播卡片
         hidePromotionCard: true,     // 隐藏带小火箭标识的推广视频
         hideAdLabeledCards: true,    // 隐藏统计区带“广告”标识的视频卡片
+        hideCourseCards: true,       // 隐藏课堂/课程推广卡片（底部“课程·共 xx 课时”）
         hidePlayerAds: true,         // 隐藏播放页横幅/浮动/推荐流广告
         enableDebugLog: false,       // 详细日志（默认关闭，避免刷屏）
         extraLoadCount: 10           // 滚动到底部后额外加载的可见视频数，0 表示关闭
@@ -75,6 +76,11 @@
     // 推广视频（封面右下角小火箭）判定特征
     const PROMOTION_LINK_PATTERN = /(^https?:)?\/\/cm\.bilibili\.com\//i;
     const ROCKET_ICON_SELECTOR = '.bili-video-card__stats > svg.vui_icon, .bili-video-card__stats > .vui_icon';
+    // 搜索页广告卡片：封面遮罩用 --ad 显示“广告”，右上角另有“跳过广告”反馈入口
+    const AD_STATS_SELECTOR = '.bili-video-card__stats--ad, .ad-feedback-entry';
+    // 课堂/课程推广卡片：底部有课堂图标与“共 xx 课时”，链接跳转课堂页
+    const COURSE_TAG_SELECTOR = '.bili-video-card__info--cheese, .bili-video-card__info--cheese_episode_count';
+    const COURSE_LINK_PATTERN = /\/cheese\/play\//i;
 
     // 通用广告识别规则：使用完整类名/ID/属性匹配，不再用 "包含字符串" 的模糊匹配
     const AD_RULES = {
@@ -327,6 +333,7 @@
     }
 
     function hasAdStatsText(card) {
+        if (card.querySelector(AD_STATS_SELECTOR)) return true;
         const stats = card.querySelectorAll('.bili-video-card__stats--text');
         return Array.from(stats).some(el => /^(广告|推广|赞助|AD)$/i.test((el.textContent || '').trim()));
     }
@@ -344,6 +351,28 @@
             }
         });
         if (count) log('隐藏带广告标识的视频卡片:', count);
+    }
+
+    // 课堂/课程推广卡片：底部课堂图标 + “共 xx 课时”，或链接直接跳转课堂页
+    function hasCourseTag(card) {
+        if (card.querySelector(COURSE_TAG_SELECTOR)) return true;
+        return Array.from(card.querySelectorAll('a')).some(link =>
+            COURSE_LINK_PATTERN.test(link.getAttribute('href') || '')
+        );
+    }
+
+    function hideCourseCards() {
+        const cards = document.querySelectorAll('.bili-video-card__wrap');
+        let count = 0;
+        cards.forEach(card => {
+            if (isInsideCommentArea(card)) return;
+            if (!isCardRendered(card)) return;
+            if (hasCourseTag(card)) {
+                hideElement(getCardHideTarget(card), 'course');
+                count++;
+            }
+        });
+        if (count) log('隐藏课程推广卡片:', count);
     }
 
     function getPromotionReason(cardWrap) {
@@ -441,6 +470,9 @@
 
             if (config.hideAdLabeledCards) hideAdLabeledCards();
             else restoreByReason('ad-text');
+
+            if (config.hideCourseCards) hideCourseCards();
+            else restoreByReason('course');
 
             if (config.hidePromotionCard) hidePromotionCards();
             else restoreByReason('promotion');
@@ -615,6 +647,7 @@
         { key: 'hideLiveCard', label: '隐藏直播卡片' },
         { key: 'hidePromotionCard', label: '隐藏推广视频（封面右下角小火箭）' },
         { key: 'hideAdLabeledCards', label: '隐藏标有“广告/推广/赞助”的视频卡片' },
+        { key: 'hideCourseCards', label: '隐藏课堂/课程推广卡片（底部“课程·共 xx 课时”）' },
         { key: 'hidePlayerAds', label: '隐藏播放页横幅、浮动和推荐流广告' },
         { key: 'extraLoadCount', label: '到底后额外加载视频数（0=关闭）', type: 'number', min: 0, max: 50 },
         { key: 'enableDebugLog', label: '输出调试日志（控制台）' }
